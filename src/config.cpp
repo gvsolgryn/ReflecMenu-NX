@@ -88,10 +88,33 @@ void ApplySetting(Config& config, const std::wstring& key, const std::wstring& v
         }
     } else if (key == L"desktop_item") {
         config.desktop_item = value;
+    } else if (key == L"windowed") {
+        ParseBool(value, config.windowed);
+    } else if (key == L"window_size") {
+        ParseWindowSize(value, config.window_width, config.window_height);
     }
 }
 
 }  // namespace
+
+bool ParseWindowSize(const std::wstring& text, int& width, int& height)
+{
+    const size_t x = text.find_first_of(L"xX");
+    if (x == std::wstring::npos) {
+        return false;
+    }
+    int w = 0;
+    int h = 0;
+    if (!ParseInt(Trim(text.substr(0, x)), w) || !ParseInt(Trim(text.substr(x + 1)), h)) {
+        return false;
+    }
+    if (w < kMinWindowWidth || h < kMinWindowHeight || w > kMaxWindowSide || h > kMaxWindowSide) {
+        return false;
+    }
+    width = w;
+    height = h;
+    return true;
+}
 
 Config ParseConfig(const std::wstring& text, const std::wstring& base_dir)
 {
@@ -217,6 +240,9 @@ std::wstring SerializeConfig(const Config& config, const std::wstring& base_dir)
     AppendLine(out, L"com_port", config.com_port);
     AppendLine(out, L"baud_rate", std::to_wstring(config.baud_rate));
     AppendLine(out, L"desktop_item", config.desktop_item);
+    AppendLine(out, L"windowed", config.windowed ? L"1" : L"0");
+    AppendLine(out, L"window_size",
+               std::to_wstring(config.window_width) + L"x" + std::to_wstring(config.window_height));
 
     for (const GameEntry& game : config.games) {
         out += L"\r\n[" + game.name + L"]\r\n";

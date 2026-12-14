@@ -25,9 +25,19 @@ struct Config {
     std::wstring com_port = L"COM1";
     int          baud_rate = 38400;
     std::wstring desktop_item;             // empty = no "exit to desktop" card
+    bool         windowed = false;         // run in a window (PC testing): no cursor hiding, no display rotation
+    int          window_width = 1280;      // window client size when windowed
+    int          window_height = 720;
 
     bool AutoStartEnabled() const { return auto_start && timeout_seconds > 0; }
 };
+
+constexpr int kMinWindowWidth = 320;
+constexpr int kMinWindowHeight = 240;
+constexpr int kMaxWindowSide = 8192;
+
+// "1280x720" (x or X). False when malformed or outside the limits above.
+bool ParseWindowSize(const std::wstring& text, int& width, int& height);
 
 // Parses INI text. Relative paths are resolved against base_dir.
 Config ParseConfig(const std::wstring& text, const std::wstring& base_dir);

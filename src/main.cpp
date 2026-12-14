@@ -33,8 +33,6 @@ namespace {
 
 const wchar_t kWindowClass[] = L"ReflecMenuWindow";
 const wchar_t kTitle[] = L"ReflecMenu";
-constexpr int kDefaultWindowedWidth = 1280;
-constexpr int kDefaultWindowedHeight = 720;
 constexpr int kTouchReopenAttempts = 10;
 constexpr DWORD kTouchReopenDelayMs = 200;
 const char kUsage[] = "Usage: ReflecMenu.exe [games.ini] [--windowed] [--size WxH] [--timeout N] [--setup] [--touch-debug]";
@@ -60,9 +58,9 @@ const ImU32 kDotOn = IM_COL32(255, 255, 255, 255);
 
 struct Options {
     std::wstring ini;
-    bool windowed = false;
-    int  width = kDefaultWindowedWidth;    // windowed client size
-    int  height = kDefaultWindowedHeight;
+    bool windowed = false;  // --windowed / --size: forces a window regardless of the INI
+    int  width = 0;         // --size; 0 = use the INI window_size
+    int  height = 0;
     int  timeout = -1;      // -1 = use the INI value
     bool setup = false;
     bool touch_debug = false;
@@ -84,7 +82,7 @@ struct App {
     int                   initial_page = 0;  // last played game
 };
 
-enum class Outcome { Launch, Desktop, Quit };
+enum class Outcome { Launch, Desktop, Quit, Reload };   // Reload: recreate the window (window mode changed)
 
 struct SessionResult {
     Outcome outcome = Outcome::Quit;
@@ -105,23 +103,6 @@ struct WindowState {
 };
 WindowState g_window;
 
-bool ParseSize(const wchar_t* text, int& width, int& height)
-{
-    wchar_t* end = nullptr;
-    const long w = std::wcstol(text, &end, 10);
-    if (end == text || (*end != L'x' && *end != L'X')) {
-        return false;
-    }
-    const wchar_t* rest = end + 1;
-    const long h = std::wcstol(rest, &end, 10);
-    if (end == rest || *end != L'\0' || w < 320 || h < 240 || w > 8192 || h > 8192) {
-        return false;
-    }
-    width = static_cast<int>(w);
-    height = static_cast<int>(h);
-    return true;
-}
-
 bool ParseArgs(int argc, wchar_t** argv, Options& out, std::wstring& error)
 {
     for (int i = 1; i < argc; ++i) {
@@ -133,7 +114,7 @@ bool ParseArgs(int argc, wchar_t** argv, Options& out, std::wstring& error)
         } else if (arg == L"--setup") {
             out.setup = true;
         } else if (arg == L"--size") {
-            if (i + 1 >= argc || !ParseSize(argv[++i], out.width, out.height)) {
+            if (i + 1 >= argc || !ParseWindowSize(argv[++i], out.width, out.height)) {
                 error = L"--size requires WIDTHxHEIGHT, e.g. --size 1920x1080.";
                 return false;
             }
@@ -598,9 +579,28 @@ int AutoStartSeconds(const App& app)
 
 enum class Mode { Carousel, Settings };
 
+struct WindowMode {
+    bool windowed = false;
+    int  width = 0;
+    int  height = 0;
+
+    bool operator==(const WindowMode&) const = default;
+};
+
+// Command line (--windowed / --size) wins over the INI (windowed / window_size).
+WindowMode EffectiveWindowMode(const Options& options, const Config& config)
+{
+    WindowMode mode;
+    mode.windowed = options.windowed || config.windowed;
+    mode.width = options.width > 0 ? options.width : config.window_width;
+    mode.height = options.height > 0 ? options.height : config.window_height;
+    return mode;
+}
+
 SessionResult RunMenuSession(App& app, bool first_session)
 {
-    const bool windowed = app.options.windowed;
+    const WindowMode window_mode = EffectiveWindowMode(app.options, app.config);
+    const bool windowed = window_mode.windowed;
 
     if (!windowed && app.config.orientation >= 0) {
         std::wstring error;
@@ -611,8 +611,8 @@ SessionResult RunMenuSession(App& app, bool first_session)
         }
     }
 
-    int width = windowed ? app.options.width : GetSystemMetrics(SM_CXSCREEN);
-    int height = windowed ? app.options.height : GetSystemMetrics(SM_CYSCREEN);
+    int width = windowed ? window_mode.width : GetSystemMetrics(SM_CXSCREEN);
+    int height = windowed ? window_mode.height : GetSystemMetrics(SM_CYSCREEN);
 
     g_window = WindowState{};
     g_window.hide_cursor = !windowed;
@@ -744,6 +744,12 @@ SessionResult RunMenuSession(App& app, bool first_session)
                     }
                     if (pages.empty()) {
                         done = true;   // nothing to show or launch
+                    } else if (!(EffectiveWindowMode(app.options, app.config) == window_mode)) {
+                        // Window <-> fullscreen or a new size: rebuild the window with the new mode.
+                        const int page = carousel.current();
+                        app.initial_page = page < static_cast<int>(app.config.games.size()) ? page : 0;
+                        result = SessionResult{Outcome::Reload, -1};
+                        done = true;
                     }
                     carousel.Reset(static_cast<int>(pages.size()), carousel.current());
                     mode = Mode::Carousel;
@@ -900,7 +906,7 @@ void RunGame(App& app, int index)
     }
     app.initial_page = index;
 
-    const bool rotate = !app.options.windowed && game.orientation >= 0;
+    const bool rotate = !EffectiveWindowMode(app.options, app.config).windowed && game.orientation >= 0;
     if (rotate) {
         std::wstring error;
         if (ApplyOrientation(game.orientation, &error)) {
@@ -959,9 +965,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int)
     }
     app.config = std::move(*config);
     app.initial_page = FindGame(app.config, LoadLastPlayed(app.state_path));
-    Log(L"config: %u games, auto_start %d (%d s), orientation %d, touch_rotate %d, %ls @ %d",
+    Log(L"config: %u games, auto_start %d (%d s), orientation %d, touch_rotate %d, %ls @ %d, windowed %d (%dx%d)",
         static_cast<unsigned>(app.config.games.size()), app.config.auto_start ? 1 : 0, app.config.timeout_seconds,
-        app.config.orientation, app.config.touch_rotate, app.config.com_port.c_str(), app.config.baud_rate);
+        app.config.orientation, app.config.touch_rotate, app.config.com_port.c_str(), app.config.baud_rate,
+        app.config.windowed ? 1 : 0, app.config.window_width, app.config.window_height);
 
     app.fonts = LoadFontFiles(app.config);
 
@@ -973,6 +980,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int)
         const SessionResult session = RunMenuSession(app, first);
         if (session.outcome == Outcome::Launch) {
             RunGame(app, session.index);
+            continue;
+        }
+        if (session.outcome == Outcome::Reload) {
+            Log(L"window: mode changed, recreating the window");
             continue;
         }
         if (session.outcome == Outcome::Desktop) {

@@ -250,6 +250,30 @@ void TestGameKeysAndAutoStart()
     CHECK(ParseConfig(L"[G]\nlaunch=x.bat\n", L"C:\\cab").AutoStartEnabled());
 }
 
+void TestWindowSettings()
+{
+    const Config defaults = ParseConfig(L"[G]\nlaunch=x.bat\n", L"C:\\cab");
+    CHECK(!defaults.windowed);
+    CHECK(defaults.window_width == 1280 && defaults.window_height == 720);
+
+    const Config c = ParseConfig(L"[ReflecMenu]\nwindowed=yes\nwindow_size = 1080X1920\n[G]\nlaunch=x.bat\n", L"C:\\cab");
+    CHECK(c.windowed);
+    CHECK(c.window_width == 1080 && c.window_height == 1920);
+
+    // Malformed or out-of-range sizes keep the previous value.
+    const wchar_t* const bad[] = {L"1280", L"x720", L"1280x", L"100x100", L"9000x720", L"1280x720px", L"axb"};
+    for (const wchar_t* size : bad) {
+        const Config b = ParseConfig(std::wstring(L"[ReflecMenu]\nwindow_size=") + size + L"\n", L"C:\\cab");
+        CHECK(b.window_width == 1280 && b.window_height == 720);
+    }
+
+    int w = 0;
+    int h = 0;
+    CHECK(ParseWindowSize(L"320x240", w, h) && w == 320 && h == 240);
+    CHECK(ParseWindowSize(L"8192x8192", w, h) && w == 8192 && h == 8192);
+    CHECK(!ParseWindowSize(L"319x240", w, h));
+}
+
 void TestSerializeRoundTrip()
 {
     Config c;
@@ -263,6 +287,9 @@ void TestSerializeRoundTrip()
     c.com_port = L"COM3";
     c.baud_rate = 9600;
     c.desktop_item = L"\uBC14\uD0D5\uD654\uBA74";
+    c.windowed = true;
+    c.window_width = 1080;
+    c.window_height = 1920;
     c.games.push_back(GameEntry{L"\uB9AC\uD50C\uB809 Volzza", L"D:\\MBR\\contents\\gamestart.bat",
                                 L"C:\\cab\\menu\\art\\v.png", 1});
     c.games.push_back(GameEntry{L"Colette", L"C:\\cab\\menu\\c.bat", L"", kNoOrientation});
@@ -283,6 +310,8 @@ void TestSerializeRoundTrip()
     CHECK(r.com_port == c.com_port);
     CHECK(r.baud_rate == c.baud_rate);
     CHECK(r.desktop_item == c.desktop_item);
+    CHECK(r.windowed == c.windowed);
+    CHECK(r.window_width == c.window_width && r.window_height == c.window_height);
     CHECK(r.games.size() == 2);
     if (r.games.size() == 2) {
         for (size_t i = 0; i < 2; ++i) {
@@ -376,6 +405,7 @@ void TestSaveConfigAndLastPlayed()
 int main()
 {
     TestGameKeysAndAutoStart();
+    TestWindowSettings();
     TestSerializeRoundTrip();
     TestValidate();
     TestSaveConfigAndLastPlayed();

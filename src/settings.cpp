@@ -65,6 +65,9 @@ void SettingsScreen::Open(const Config& config, const std::wstring& ini_path, bo
     timeout_ = config.timeout_seconds > 0 ? config.timeout_seconds : 5;
     menu_orientation_ = config.orientation;
     touch_rotate_ = config.touch_rotate;
+    windowed_ = config.windowed;
+    window_width_ = config.window_width;
+    window_height_ = config.window_height;
     background_ = WideToUtf8(RelativeTo(base_dir_, config.background));
     background_exists_ = FileExists(config.background);
     games_.clear();
@@ -98,6 +101,9 @@ Config SettingsScreen::Build() const
     config.timeout_seconds = std::clamp(timeout_, 1, 3600);
     config.orientation = menu_orientation_;
     config.touch_rotate = touch_rotate_;
+    config.windowed = windowed_;
+    config.window_width = std::clamp(window_width_, kMinWindowWidth, kMaxWindowSide);
+    config.window_height = std::clamp(window_height_, kMinWindowHeight, kMaxWindowSide);
     config.background = Resolve(background_);
     config.games.clear();
     for (const DraftGame& draft : games_) {
@@ -233,6 +239,27 @@ void SettingsScreen::DrawMenuScreen(HWND owner, Renderer& renderer, float scale)
     if (ImGui::Combo("##touch_rotate", &touch_index, kTouch, 4)) {
         touch_rotate_ = touch_index * 90;
     }
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(T("창 모드", "Window mode"));
+    ImGui::SameLine(label_width_);
+    ImGui::Checkbox(T("창으로 실행 (PC 테스트용)##windowed", "Run in a window (PC testing)##windowed"), &windowed_);
+    ImGui::BeginDisabled(!windowed_);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(T("창 크기", "Window size"));
+    ImGui::SameLine(label_width_);
+    const float size_w = 280.0f * scale;
+    ImGui::SetNextItemWidth(size_w);
+    ImGui::InputInt("##window_width", &window_width_, 10, 100);   // clamped on save, not while typing
+    ImGui::SameLine();
+    ImGui::TextUnformatted("x");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(size_w);
+    ImGui::InputInt("##window_height", &window_height_, 10, 100);
+    ImGui::EndDisabled();
+    ImGui::TextColored(kHintColor, "%s",
+                       T("저장하면 바로 적용됩니다. 창 모드에서는 화면 회전을 하지 않습니다. 기체에서는 끄세요.",
+                         "Applied on save. No display rotation in window mode. Keep it off on the cabinet."));
 
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(T("배경 이미지", "Background"));

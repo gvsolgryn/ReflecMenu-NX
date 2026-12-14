@@ -54,6 +54,9 @@ private:
     int                    timeout_ = 5;
     int                    menu_orientation_ = kNoOrientation;
     int                    touch_rotate_ = 0;
+    bool                   windowed_ = false;
+    int                    window_width_ = 1280;
+    int                    window_height_ = 720;
     std::string            background_;
     bool                   background_exists_ = false;
     std::vector<DraftGame> games_;
