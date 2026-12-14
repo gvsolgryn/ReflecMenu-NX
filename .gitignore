@@ -1,0 +1,6 @@
+build/
+dist/
+*.log
+ReflecMenu.state
+*.ini.bak
+*.ini.tmp
