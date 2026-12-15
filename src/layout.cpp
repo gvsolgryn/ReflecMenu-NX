@@ -73,6 +73,19 @@ Rect FitContain(float image_width, float image_height, const Rect& box)
     return Rect{x, y, x + w, y + h};
 }
 
+TitleWithName PlaceTitleWithName(float image_width, float image_height, const CarouselLayout& layout)
+{
+    const Rect fit = FitContain(image_width, image_height, layout.title);
+    const float gap = layout.name.y0 - layout.title.y1;
+    const float block = fit.Height() + gap + layout.name.Height();
+    const float top = layout.title.y0 + (layout.name.y1 - layout.title.y0 - block) * 0.5f;
+    TitleWithName placed;
+    placed.image = Rect{fit.x0, top, fit.x1, top + fit.Height()};
+    const float name_top = placed.image.y1 + gap;
+    placed.name = Rect{layout.name.x0, name_top, layout.name.x1, name_top + layout.name.Height()};
+    return placed;
+}
+
 Rect CoverUV(float image_width, float image_height, float screen_width, float screen_height)
 {
     Rect uv{0.0f, 0.0f, 1.0f, 1.0f};

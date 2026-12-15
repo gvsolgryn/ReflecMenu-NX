@@ -459,8 +459,9 @@ std::vector<Page> BuildPages(const Config& config)
     return pages;
 }
 
-// Title area of one page: the image (aspect kept) with the name below, or the
-// name drawn large inside a panel when there is no usable image.
+// Title area of one page: the image (aspect kept) with the name on a translucent
+// bar right below it, or the name drawn large inside a panel when there is no
+// usable image.
 void DrawPage(ImDrawList* draw, ImFont* font, Renderer& renderer, const CarouselLayout& layout, const Page& page,
               float dx)
 {
@@ -468,9 +469,19 @@ void DrawPage(ImDrawList* draw, ImFont* font, Renderer& renderer, const Carousel
     const Rect title = Offset(layout.title, dx);
     const Texture texture = renderer.GetImage(page.image);
     if (texture) {
-        const Rect fit = FitContain(static_cast<float>(texture.width), static_cast<float>(texture.height), title);
-        draw->AddImage(texture.id, ImVec2(fit.x0, fit.y0), ImVec2(fit.x1, fit.y1));
-        DrawCenteredText(draw, font, 56.0f * s, Offset(layout.name, dx), kTextColor, page.label.c_str());
+        const TitleWithName placed =
+            PlaceTitleWithName(static_cast<float>(texture.width), static_cast<float>(texture.height), layout);
+        const Rect image = Offset(placed.image, dx);
+        const Rect row = Offset(placed.name, dx);
+        draw->AddImage(texture.id, ImVec2(image.x0, image.y0), ImVec2(image.x1, image.y1));
+        // Bar as wide as the image or the text (whichever is wider), within the row.
+        const float text_size = 56.0f * s;
+        const float text_width = font->CalcTextSizeA(text_size, FLT_MAX, 0.0f, page.label.c_str()).x;
+        const float half = std::min(std::max(image.Width(), text_width + 80.0f * s), row.Width()) * 0.5f;
+        const float cx = (row.x0 + row.x1) * 0.5f;
+        const Rect bar{cx - half, row.y0, cx + half, row.y1};
+        draw->AddRectFilled(ImVec2(bar.x0, bar.y0), ImVec2(bar.x1, bar.y1), kPanelFill, 12.0f * s);
+        DrawCenteredText(draw, font, text_size, bar, kTextColor, page.label.c_str());
         return;
     }
     draw->AddRectFilled(ImVec2(title.x0, title.y0), ImVec2(title.x1, title.y1), kPanelFill, 24.0f * s);
