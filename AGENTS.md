@@ -70,12 +70,37 @@ third_party/stb/     # stb_image.h v2.34 (public domain / MIT) — 수정 금지
 README.md
 ```
 
-| 도구 | 경로 |
-|---|---|
-| MinGW-w64 i686 GCC 16.2.0 (msvcrt) | `C:/Users/GVSolgryn/tools/msys64/mingw32/bin/g++.exe` |
-| objdump | `C:/Users/GVSolgryn/tools/msys64/mingw32/bin/objdump.exe` |
-| CMake 4.5.1 | `C:/Users/GVSolgryn/tools/cmake/bin/cmake.exe` |
-| Ninja 1.13.2 | `C:/Users/GVSolgryn/tools/ninja/ninja.exe` |
+### 2.1 빌드 전제 조건 (새 PC 세팅)
+
+| 필요한 것 | 버전 (검증) | 설치 위치 |
+|---|---|---|
+| Windows 10/11 x64 | | 빌드 PC. 산출물은 XP용 32bit exe |
+| [MSYS2](https://www.msys2.org/) | | 기본 `C:\msys64` (이하 `<MSYS2>`) |
+| `mingw-w64-i686-gcc` | GCC 16.2.0 (msvcrt) | `<MSYS2>\mingw32\bin`. 의존성으로 binutils(`objdump`)도 설치됨 |
+| `mingw-w64-i686-ninja` | Ninja 1.13.2 | `<MSYS2>\mingw32\bin` |
+| `mingw-w64-ucrt-x86_64-cmake` | CMake 4.5.1 (3.20 이상) | `<MSYS2>\ucrt64\bin` |
+| git | | |
+
+MSYS2 셸(`<MSYS2>\msys2.exe`)에서:
+
+```sh
+pacman -Syuu    # 셸이 닫히면 다시 열고 한 번 더 (1회차는 pacman/core만 갱신)
+pacman -S --needed mingw-w64-i686-gcc mingw-w64-i686-ninja mingw-w64-ucrt-x86_64-cmake
+```
+
+- 확인: `<MSYS2>\mingw32\bin\g++ -dumpmachine` → `i686-w64-mingw32`.
+- MSYS2에는 i686용 cmake 패키지(`mingw-w64-i686-cmake`)가 **없다**. 64bit 네이티브 cmake(UCRT64 또는 Kitware 설치판)로 32bit 컴파일러를 쓰면 된다.
+  msys 저장소의 `cmake`(`/usr/bin/cmake`)는 MSYS 플랫폼용이라 쓰지 않는다.
+- cmake는 전체 경로로 부른다. PATH에는 `mingw32\bin`만 넣는다(64bit 런타임 DLL이 섞이지 않게).
+- 미러가 429나 timeout으로 실패하면 `--disable-download-timeout`을 붙여 다시 실행한다.
+- `build/`는 PC마다 새로 만든다(CMake 캐시에 컴파일러 절대경로가 들어감, git 제외).
+
+알려진 PC:
+
+| PC | MinGW i686 (`gcc`/`objdump`) | CMake | Ninja |
+|---|---|---|---|
+| 집 PC | `C:\Users\GVSolgryn\tools\msys64\mingw32\bin` | `C:\Users\GVSolgryn\tools\cmake\bin` | `C:\Users\GVSolgryn\tools\ninja` |
+| 두 번째 PC (2026-12-15 세팅) | `C:\msys64\mingw32\bin` | `C:\msys64\ucrt64\bin` | `C:\msys64\mingw32\bin` |
 
 최종 산출물은 반드시 MinGW-w64 i686으로 빌드한다. (VS2026에는 XP 툴셋이 없다.)
 
@@ -337,19 +362,24 @@ tests/{touch,config,layout,carousel,image}_test.cpp   reflec_core만 링크하�
 ### 7.1 빌드
 
 ```bat
-C:/Users/GVSolgryn/tools/cmake/bin/cmake.exe -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
-  -DCMAKE_C_COMPILER=C:/Users/GVSolgryn/tools/msys64/mingw32/bin/gcc.exe ^
-  -DCMAKE_CXX_COMPILER=C:/Users/GVSolgryn/tools/msys64/mingw32/bin/g++.exe ^
-  -DCMAKE_MAKE_PROGRAM=C:/Users/GVSolgryn/tools/ninja/ninja.exe
-C:/Users/GVSolgryn/tools/cmake/bin/cmake.exe --build build
-C:/Users/GVSolgryn/tools/cmake/bin/cmake.exe --install build --strip
+set MSYS2=C:\msys64
+set CMAKE=%MSYS2%\ucrt64\bin\cmake.exe
+set PATH=%MSYS2%\mingw32\bin;%PATH%
+%CMAKE% -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+%CMAKE% --build build
+%MSYS2%\ucrt64\bin\ctest.exe --test-dir build
+%CMAKE% --install build --strip
 ```
+
+- 경로는 2.1의 PC별 표를 따른다. 집 PC는 ninja가 `mingw32\bin`에 없으므로 configure에 `-DCMAKE_MAKE_PROGRAM=C:/Users/GVSolgryn/tools/ninja/ninja.exe`를 붙이고,
+  `CMAKE`는 `C:\Users\GVSolgryn\tools\cmake\bin\cmake.exe`(ctest도 같은 폴더)를 쓴다.
+- `-DCMAKE_C_COMPILER=gcc`는 PATH의 `mingw32\bin`에서 찾는다. 생략하면 PATH에 있는 다른 컴파일러(cl, clang)를 집을 수 있다.
 
 `--install`은 기본 prefix를 저장소의 `dist/`로 잡는다(직접 `-DCMAKE_INSTALL_PREFIX`나 `--prefix`를 주면 그쪽).
 산출물은 기체에 그대로 복사할 파일만: `ReflecMenu.exe`, `games.ini`(`assets/games.ini`), `test.bmp`. 테스트 exe는 설치하지 않는다.
 
 컴파일러 bin 폴더가 PATH에 있어야 `cc1.exe`가 자기 DLL(gmp/isl 등)을 찾는다. 없으면 gcc가 메시지 없이 실패한다.
-이 저장소의 bash 도구에서는 Windows 형식으로 넣어야 한다: `export PATH="C:\\Users\\GVSolgryn\\tools\\msys64\\mingw32\\bin;$PATH"`.
+이 저장소의 bash 도구에서는 Windows 형식으로 넣어야 한다: `export PATH="C:\\msys64\\mingw32\\bin;$PATH"` (집 PC는 `C:\\Users\\GVSolgryn\\tools\\msys64\\mingw32\\bin`).
 
 ### 7.2 단위 테스트 (`ctest --test-dir build`)
 
@@ -371,10 +401,11 @@ objdump -p build/ReflecMenu.exe
 - **가장 확실한 방법**: 기체 SSD(F:)의 실제 XPE DLL 수출 목록과 비교. import 전부가 `F:\WINDOWS\system32\<dll>`
   수출 목록에 있어야 한다 (`objdump -p F:/WINDOWS/system32/kernel32.dll`의 `[Ordinal/Name Pointer] Table`).
   2차 구현 기준 **196개 import 전부 존재 확인**(comdlg32 2, d3d9 1, gdi32 1, kernel32 87, msvcrt 81, shell32 1, user32 23).
+  창 모드 추가 후 **197개**(user32 24: `AdjustWindowRect` 추가, Windows 2000부터 있는 API). 이 1개는 기체 DLL과 아직 대조하지 않았다.
 
 ### 7.4 로컬 실행 (Windows 11)
 
-- 이 PC에는 **COM1이 실제로 열린다**(터치패널은 아님, 패킷 0). 마우스와 터치를 같이 받으므로 그대로 마우스로 시험할 수 있다.
+- 집 PC에는 **COM1이 실제로 열린다**(터치패널은 아님, 패킷 0). 마우스와 터치를 같이 받으므로 그대로 마우스로 시험할 수 있다.
 - `build/ReflecMenu.exe <test.ini> --size 1280x720 --timeout 0` (가로), `--size 720x1280` (세로), `--setup` (설정).
 - 자동화: PowerShell에서 `PostMessage`로 `WM_KEYDOWN`/`WM_MOUSEMOVE`/`WM_LBUTTONDOWN`/`WM_MOUSEWHEEL`을 창에 보내고
   `PrintWindow(hwnd, hdc, 3)`(PW_CLIENTONLY|PW_RENDERFULLCONTENT)로 캡처한다. `CopyFromScreen`은 창이 가려지면 다른 화면을 찍는다.
@@ -453,3 +484,4 @@ objdump -p build/ReflecMenu.exe
 | 2026-12-15 | 설정 화면/INI에 창 모드(`windowed`, `window_size`) 추가, 저장하면 창을 다시 만들어 바로 적용 |
 | 2026-12-15 | 터치와 마우스 동시 입력(손가락이 닿아 있는 동안만 터치 우선), 마우스를 쓰면 커서 표시 |
 | 2026-12-15 | 2차 구현: 캐러셀(1920×1080 기준, 세로 자동 배치, 스와이프/좌우 버튼, 뗄 때 실행), 타이틀 이미지(BMP/PNG/JPEG, 없으면 이름 글자), 앱 안 설정 화면(게임 경로/회전/이미지, 자동 시작 on/off+초, 저장 시 .bak), 마지막 플레이 게임 기억, 자동 시작은 터치하면 취소. PC 검증만 완료, 기체 미검증 |
+| 2026-12-15 | 두 번째 PC 개발 환경 세팅(MSYS2 `C:\msys64`, i686 GCC 16.2.0 + Ninja 1.13.2 + UCRT64 CMake 4.5.1). 빌드 전제 조건을 2.1/README에 정리. 빌드, 테스트 5/5, import 감사(197개, 금지 API 0) 통과 |

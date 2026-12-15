@@ -89,12 +89,34 @@ spice.exe -cmdoverride -devicehookdisable -autoorientation 1 reflecbeat.dll
 
 MinGW-w64 i686(msvcrt) + CMake + Ninja. 결과물은 정적 링크된 32bit exe 하나입니다.
 
+### 준비 (처음 한 번)
+
+1. Windows 10/11 x64 PC에 [MSYS2](https://www.msys2.org/)를 설치합니다 (기본 `C:\msys64`).
+2. MSYS2 셸(`C:\msys64\msys2.exe`)에서 패키지를 설치합니다.
+
+   ```sh
+   pacman -Syuu    # 셸이 닫히면 다시 열고 한 번 더
+   pacman -S --needed mingw-w64-i686-gcc mingw-w64-i686-ninja mingw-w64-ucrt-x86_64-cmake
+   ```
+
+   | 패키지 | 내용 |
+   |---|---|
+   | `mingw-w64-i686-gcc` | 32bit GCC(검증: 16.2.0)와 `objdump` → `C:\msys64\mingw32\bin` |
+   | `mingw-w64-i686-ninja` | Ninja → `C:\msys64\mingw32\bin` |
+   | `mingw-w64-ucrt-x86_64-cmake` | CMake 3.20 이상(검증: 4.5.1) → `C:\msys64\ucrt64\bin`. MSYS2에는 32bit용 cmake 패키지가 없어 64bit cmake를 씁니다 |
+
+3. 확인: `C:\msys64\mingw32\bin\g++ -dumpmachine` → `i686-w64-mingw32`.
+
+### 빌드 (명령 프롬프트)
+
 ```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
-  -DCMAKE_C_COMPILER=<mingw32>/bin/gcc.exe -DCMAKE_CXX_COMPILER=<mingw32>/bin/g++.exe
-cmake --build build
-ctest --test-dir build
-cmake --install build --strip
+set MSYS2=C:\msys64
+set CMAKE=%MSYS2%\ucrt64\bin\cmake.exe
+set PATH=%MSYS2%\mingw32\bin;%PATH%
+%CMAKE% -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+%CMAKE% --build build
+%MSYS2%\ucrt64\bin\ctest.exe --test-dir build
+%CMAKE% --install build --strip
 ```
 
 `cmake --install`은 기체에 복사할 파일만 `dist/`에 모읍니다 (`--prefix <폴더>`로 다른 곳 지정 가능).
@@ -107,7 +129,8 @@ cmake --install build --strip
 
 `dist/` 폴더 내용을 기체의 같은 폴더(예: `D:\`)에 그대로 복사하면 됩니다.
 
-- 컴파일러의 `bin` 폴더가 `PATH`에 있어야 합니다 (MSYS2 `mingw-w64-i686-gcc`).
+- 컴파일러의 `bin` 폴더(`C:\msys64\mingw32\bin`)가 `PATH`에 있어야 합니다. 없으면 gcc가 메시지 없이 실패합니다.
+- `build/` 폴더는 PC마다 새로 만드세요 (컴파일러 경로가 캐시에 저장됨).
 - XP에서 실행되는지 import 목록으로 확인합니다: `objdump -p build/ReflecMenu.exe`.
   `src/xp_compat.cpp`가 정적 링크된 winpthreads의 Vista/Win7 전용 import 세 개(`GetTickCount64`, `Get*GroupAffinity`)를 대신합니다.
 - Visual Studio 2019 이후 버전은 XP용 exe를 만들 수 없습니다.
